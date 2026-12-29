@@ -11,6 +11,7 @@ https://github.com/WenjieDu/TSDB/tree/main/dataset_profiles/physionet_2012
 
 import os
 
+import numpy as np
 import pandas as pd
 
 from ..utils.logging import logger
@@ -64,6 +65,9 @@ def load_physionet2012(local_path):
             recordID = int(filename.split(".txt")[0])
             with open(os.path.join(raw_data_dir, filename), encoding="utf-8") as f:
                 df_temp = pd.read_csv(f)
+            # -1 stands for missing or unknown data. Take it out here, because the pivot below averages
+            # all values of an hour and would mix the code with real measurements.
+            df_temp["Value"] = df_temp["Value"].replace(-1, np.nan)
             df_temp["Time"] = df_temp["Time"].apply(lambda x: int(x.split(":")[0]))
             df_temp = df_temp.pivot_table("Value", "Time", "Parameter")
             df_temp = df_temp.reset_index()  # take Time from index as a col
@@ -72,8 +76,10 @@ def load_physionet2012(local_path):
                 continue
 
             df_temp["RecordID"] = recordID
-            df_temp["Age"] = df_temp.loc[0, "Age"]
-            df_temp["Height"] = df_temp.loc[0, "Height"]
+            for static_feature in ("Age", "Height"):
+                # the pivot drops a feature without any value
+                has_value = static_feature in df_temp.columns
+                df_temp[static_feature] = df_temp.loc[0, static_feature] if has_value else np.nan
             df_collector.append(df_temp)
         df = pd.concat(df_collector, sort=True)
         set_collector.append(df)
