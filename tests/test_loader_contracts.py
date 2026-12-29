@@ -108,6 +108,28 @@ def test_physionet2012_static_features_labels_and_filtering(tmp_path):
         assert data[f"outcomes-{split}"].loc[rid, "In-hospital_death"] == 1
 
 
+def test_physionet2012_missing_code_becomes_nan(tmp_path):
+    admission = "Time,Parameter,Value\n00:00,Age,50\n00:00,Gender,{gender}\n00:00,Height,{height}\n00:00,ICUType,2\n"
+    records = {
+        # the weight on admission is unknown, but measured later in the same hour
+        1: admission.format(gender=1, height=170) + "00:00,Weight,-1\n00:40,Weight,80\n01:00,Weight,-1\n01:00,HR,90\n",
+        # nothing but the code for these three
+        2: admission.format(gender=-1, height=-1) + "00:00,Weight,-1\n01:00,Weight,-1\n01:00,HR,60\n",
+    }
+    for split in "abc":
+        _write(tmp_path, f"Outcomes-{split}.txt", "RecordID,In-hospital_death\n1,0\n2,1\n")
+        for rid, text in records.items():
+            _write(tmp_path, f"set-{split}/{rid}.txt", text)
+
+    frame = load_physionet2012(tmp_path)["set-a"]
+    assert frame["RecordID"].tolist() == [1, 1, 2, 2]
+    assert frame["Age"].tolist() == [50] * 4
+    np.testing.assert_array_equal(frame["HR"], [np.nan, 90, np.nan, 60])
+    np.testing.assert_array_equal(frame["Weight"], [80, np.nan, np.nan, np.nan])
+    np.testing.assert_array_equal(frame["Height"], [170, 170, np.nan, np.nan])
+    np.testing.assert_array_equal(frame["Gender"], [1, np.nan, np.nan, np.nan])
+
+
 def test_physionet2019_split_and_order(tmp_path):
     for split in ("training", "training_setB"):
         for rid in ("p000002", "p000001"):
